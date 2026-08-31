@@ -83,12 +83,12 @@ Doc interactiva en `/docs` una vez desplegado.
 
 1. Sube este repositorio a GitHub.
 2. En Render: **New > Blueprint**, selecciona el repositorio y conecta la instancia de GitHub.
-3. Render crea automáticamente los servicios `fintrack-api`, `fintrack-web` y la base de datos
+3. Render crea automáticamente los servicios `fintrack-jma-api`, `fintrack-jma-web` y la base de datos
    PostgreSQL `fintrack-db` a partir de `render.yaml`.
 4. Cuando el despliegue termine:
 
-   - API: `https://fintrack-api.onrender.com/docs`
-   - App: `https://fintrack-web.onrender.com`
+   - API: `https://fintrack-jma-api.onrender.com/docs`
+   - App: `https://fintrack-jma-web.onrender.com`
 
 La base de datos gratuita de Render expira tras 30 días y el primer arranque en frío tarda
 entre 30 y 60 segundos.
