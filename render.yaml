@@ -1,0 +1,45 @@
+services:
+  - type: web
+    name: fintrack-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.5
+      - key: DATABASE_URL
+        fromDatabase:
+          name: fintrack-db
+          property: connectionString
+      - key: SECRET_KEY
+        generateValue: true
+      - key: ADMIN_USERNAME
+        value: admin
+      - key: ADMIN_PASSWORD
+        value: admin123
+      - key: CORS_ORIGINS
+        fromService:
+          name: fintrack-web
+          type: web
+          property: renderURL
+
+  - type: web
+    name: fintrack-web
+    runtime: static
+    staticPublishPath: dist
+    buildCommand: cd frontend && npm ci && npm run build
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      # Ajusta el nombre si el API ya está publicado con otro subdominio.
+      - key: VITE_API_BASE
+        value: https://fintrack-api.onrender.com/api
+
+databases:
+  - name: fintrack-db
+    plan: free
+    databaseName: fintrack

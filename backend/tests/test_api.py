@@ -1,0 +1,187 @@
+"""Pruebas de la API de FinTrack."""
+
+import io
+import os
+
+os.environ["DATABASE_URL"] = "sqlite:///./test_fintrack.db"
+os.environ["SECRET_KEY"] = "test-secret"
+os.environ["ADMIN_USER"] = "admin"
+os.environ["ADMIN_PASSWORD"] = "testpass"
+os.environ["CORS_ORIGINS"] = "http://localhost:5173"
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.database import Base, engine
+
+
+@pytest.fixture(autouse=True)
+def _reset_db():
+    Base.metadata.drop_all(bind=engine)
+    Base.metadata.create_all(bind=engine)
+    yield
+
+
+@pytest.fixture
+def client():
+    from app.main import app
+
+    with TestClient(app) as c:
+        yield c
+
+
+@pytest.fixture
+def token(client):
+    response = client.post("/api/auth/login", json={"username": "admin", "password": "testpass"})
+    assert response.status_code == 200
+    return response.json()["access_token"]
+
+
+def auth(token: str) -> dict:
+    return {"Authorization": f"Bearer {token}"}
+
+
+class TestAuth:
+    def test_login_ok(self, client):
+        response = client.post("/api/auth/login", json={"username": "admin", "password": "testpass"})
+        assert response.status_code == 200
+        assert response.json()["access_token"]
+
+    def test_login_wrong_password(self, client):
+        response = client.post("/api/auth/login", json={"username": "admin", "password": "incorrecta"})
+        assert response.status_code == 401
+
+    def test_protected_endpoint_requires_token(self, client):
+        assert client.get("/api/transactions").status_code == 401
+
+
+class TestCategories:
+    def test_seeded(self, client, token):
+        data = client.get("/api/categories", headers=auth(token)).json()
+        assert len(data) >= 8
+        names = {c["name"] for c in data}
+        assert "Comida" in names
+
+    def test_create_and_duplicate(self, client, token):
+        assert client.post("/api/categories", headers=auth(token), json={"name": "Mascotas"}).status_code == 201
+        response = client.post("/api/categories", headers=auth(token), json={"name": "Mascotas"})
+        assert response.status_code == 409
+
+
+class TestTransactions:
+    def _make(self, client, token, **overrides):
+        payload = {
+            "date": "2026-08-05",
+            "kind": "income",
+            "amount": 100.0,
+            "description": "pago",
+            "category_id": None,
+        }
+        payload.update(overrides)
+        return client.post("/api/transactions", headers=auth(token), json=payload)
+
+    def test_create_list_patch_delete(self, client, token):
+        created = self._make(client, token)
+        assert created.status_code == 201
+        note_id = created.json()["id"]
+        assert len(client.get("/api/transactions", headers=auth(token)).json()) == 1
+
+        updated = client.patch(
+            f"/api/transactions/{note_id}", headers=auth(token),
+            json={"date": "2026-08-06", "kind": "expense", "amount": 25.0, "description": "editado",
+                  "category_id": None},
+        )
+        assert updated.status_code == 200
+        assert updated.json()["amount"] == 25.0
+        assert updated.json()["kind"] == "expense"
+
+        assert client.delete(f"/api/transactions/{note_id}", headers=auth(token)).status_code == 204
+        assert len(client.get("/api/transactions", headers=auth(token)).json()) == 0
+
+    def test_amount_must_be_positive(self, client, token):
+        response = self._make(client, token, amount=-10)
+        assert response.status_code == 422
+
+    def test_invalid_category_rejected(self, client, token):
+        response = self._make(client, token, category_id=9999)
+        assert response.status_code == 422
+
+
+class TestSummary:
+    def test_summary_math(self, client, token):
+        client.post("/api/transactions", headers=auth(token),
+                    json={"date": "2026-08-01", "kind": "income", "amount": 1500, "description": "sueldo"})
+        client.post("/api/transactions", headers=auth(token),
+                    json={"date": "2026-08-02", "kind": "expense", "amount": 200, "description": "alquiler"})
+        client.post("/api/transactions", headers=auth(token),
+                    json={"date": "2026-07-15", "kind": "expense", "amount": 50, "description": "anterior"})
+
+        summary = client.get("/api/summary?year=2026&month=8", headers=auth(token)).json()
+        assert summary["income"] == 1500.0
+        assert summary["expense"] == 200.0
+        assert summary["balance"] == 1300.0
+        assert len(summary["by_category"]) >= 1
+
+    def test_summary_out_of_range_month(self, client, token):
+        summary = client.get("/api/summary?year=2026&month=13", headers=auth(token)).json()
+        assert summary["income"] == 0.0
+
+
+class TestImport:
+    SAMPLE = (
+        "fecha,descripcion,monto,categoria,tipo\n"
+        "2026-08-01,Salario agosto,1500.00,Trabajo,ingreso\n"
+        "2026-08-02,Supermercado,-85.43,\n"
+        "2026-08-05,Farmacia,12.75,Salud,gasto\n"
+        "2026-08-08,Cine,-45.00,Ocio,gasto\n"
+    )
+
+    def test_import_csv_creates_rows(self, client, token):
+        response = client.post(
+            "/api/import/csv", headers=auth(token),
+            files={"file": ("movimientos.csv", io.BytesIO(self.SAMPLE.encode()), "text/csv")},
+        )
+        assert response.status_code == 201
+        result = response.json()
+        assert result["created"] == 4
+        assert result["errors"] == []
+
+        rows = client.get("/api/transactions", headers=auth(token)).json()
+        assert len(rows) == 4
+        summary = client.get("/api/summary?year=2026&month=8", headers=auth(token)).json()
+        assert summary["income"] == 1500.0
+        assert summary["expense"] == 143.18  # 85.43 + 12.75 + 45.00
+
+    def test_import_semicolon_and_day_first(self, client, token):
+        csv_text = "fecha;descripcion;monto\n05/08/2026;compra;-33.00\n"
+        response = client.post(
+            "/api/import/csv", headers=auth(token),
+            files={"file": ("mov.csv", io.BytesIO(csv_text.encode("utf-8-sig")), "text/csv")},
+        )
+        assert response.status_code == 201
+        assert response.json()["created"] == 1
+        rows = client.get("/api/transactions", headers=auth(token)).json()
+        assert rows[0]["date"] == "2026-08-05"
+
+
+class TestExport:
+    def test_export_csv(self, client, token):
+        response = client.get("/api/export/csv?year=2026&month=8", headers=auth(token))
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/csv")
+        assert 'attachment; filename="fintrack-2026-8.csv"' in response.headers["content-disposition"]
+
+    def test_export_pdf(self, client, token):
+        client.post("/api/transactions", headers=auth(token),
+                    json={"date": "2026-08-01", "kind": "income", "amount": 100, "description": "x"})
+        response = client.get("/api/export/pdf?year=2026&month=8", headers=auth(token))
+        assert response.status_code == 200
+        assert response.headers["content-type"] == "application/pdf"
+        assert response.content.startswith(b"%PDF")
+
+
+class TestHealth:
+    def test_health(self, client):
+        response = client.get("/health")
+        assert response.status_code == 200
+        assert response.json()["service"] == "fintrack"

@@ -1,0 +1,8 @@
+fecha,descripcion,monto,categoria,tipo
+2026-08-01,Salario agosto,1500.00,Trabajo,ingreso
+2026-08-02,Supermercado,-85.43,
+2026-08-03,Gasolina,-30.00,Transporte,gasto
+2026-08-05,Farmacia,12.75,Salud,gasto
+2026-08-08,Cine y cena,-45.00,Ocio,gasto
+2026-08-10,Tarjeta: pago mensual,-60.00,Vivienda,gasto
+2026-08-12,Cliente freelance,200.00,Trabajo,ingreso
