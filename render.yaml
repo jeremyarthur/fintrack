@@ -27,7 +27,7 @@ services:
   - type: web
     name: fintrack-web
     runtime: static
-    staticPublishPath: dist
+    staticPublishPath: frontend/dist
     buildCommand: cd frontend && npm ci && npm run build
     routes:
       - type: rewrite
