@@ -12,6 +12,8 @@ Cuenta de demostración en el despliegue de Render:
 - Usuario: `admin`
 - Contraseña: `admin123`
 
+También puedes crear una cuenta propia desde **Registrarme** en la pantalla de ingreso: cada usuario tiene sus categorías y movimientos aislados.
+
 ## Scripts de desarrollo
 
 Backend:

@@ -61,16 +61,26 @@ export const api = {
 };
 
 export async function login(username: string, password: string): Promise<void> {
-  const res = await fetch(ROOT + "/auth/login", {
+  const data = await authRequest("/auth/login", { username, password });
+  setToken(data.access_token);
+}
+
+export async function register(username: string, password: string): Promise<void> {
+  const data = await authRequest("/auth/register", { username, password });
+  setToken(data.access_token);
+}
+
+async function authRequest(path: string, body: { username: string; password: string }) {
+  const res = await fetch(ROOT + path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify(body),
   });
   const data = await res.json().catch(() => null);
   if (!res.ok) {
-    throw new Error(data?.detail ?? "Credenciales inválidas");
+    throw new Error(data?.detail ?? "No se pudo completar la operación");
   }
-  setToken(data.access_token);
+  return data;
 }
 
 export async function uploadCsv(file: File) {

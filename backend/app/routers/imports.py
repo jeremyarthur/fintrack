@@ -33,7 +33,7 @@ def _parse_categories(raw: pd.Series | None):
 def import_csv(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
 ):
     content = file.file.read()
     try:
@@ -93,9 +93,11 @@ def import_csv(
             name = categoria_raw.strip().title()
         else:
             name = "otros"
-        categoria = db.scalar(select(Category).where(Category.name == name))
+        categoria = db.scalar(
+            select(Category).where(Category.user_id == user.id, Category.name == name)
+        )
         if categoria is None:
-            categoria = Category(name=name)
+            categoria = Category(name=name, user_id=user.id)
             db.add(categoria)
             db.flush()
 
@@ -106,6 +108,7 @@ def import_csv(
                 amount=amount,
                 description=str(row["descripcion"]).strip(),
                 category_id=categoria.id,
+                user_id=user.id,
             )
         )
         created += 1

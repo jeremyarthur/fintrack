@@ -4,6 +4,7 @@ import Categories from "./pages/Categories";
 import Dashboard from "./pages/Dashboard";
 import Import from "./pages/Import";
 import Login from "./pages/Login";
+import Register from "./pages/Register";
 import Nav from "./components/Nav";
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -21,6 +22,7 @@ export default function App() {
     <div className="min-h-screen bg-slate-950 text-slate-100">
       <Routes>
         <Route path="/login" element={<Login />} />
+        <Route path="/registro" element={<Register />} />
         <Route
           path="/"
           element={

@@ -51,6 +51,63 @@ class TestAuth:
         response = client.post("/api/auth/login", json={"username": "admin", "password": "incorrecta"})
         assert response.status_code == 401
 
+    def test_register_ok(self, client):
+        response = client.post(
+            "/api/auth/register", json={"username": "nuevo", "password": "secreto123"}
+        )
+        assert response.status_code == 201
+        assert response.json()["access_token"]
+
+    def test_register_duplicate(self, client):
+        client.post("/api/auth/register", json={"username": "nuevo", "password": "secreto123"})
+        response = client.post(
+            "/api/auth/register", json={"username": "nuevo", "password": "secreto123"}
+        )
+        assert response.status_code == 409
+
+    def test_register_short_password(self, client):
+        response = client.post("/api/auth/register", json={"username": "otro", "password": "123"})
+        assert response.status_code == 422
+
+    def test_register_user_gets_default_categories(self, client):
+        response = client.post(
+            "/api/auth/register", json={"username": "nuevo", "password": "secreto123"}
+        )
+        token = response.json()["access_token"]
+        data = client.get("/api/categories", headers=auth(token)).json()
+        assert len(data) == 8
+        assert {"Comida", "Transporte", "Vivienda"} <= {c["name"] for c in data}
+
+    def test_data_isolated_between_users(self, client):
+        admin_token = client.post("/api/auth/login", json={"username": "admin", "password": "testpass"}).json()["access_token"]
+        user_token = client.post(
+            "/api/auth/register", json={"username": "nuevo", "password": "secreto123"}
+        ).json()["access_token"]
+
+        client.post("/api/transactions", headers=auth(admin_token),
+                    json={"date": "2026-08-01", "kind": "income", "amount": 500, "description": "admin"})
+
+        admin_rows = client.get("/api/transactions", headers=auth(admin_token)).json()
+        user_rows = client.get("/api/transactions", headers=auth(user_token)).json()
+        assert len(admin_rows) == 1
+        assert len(user_rows) == 0
+
+        user_summary = client.get("/api/summary?year=2026&month=8", headers=auth(user_token)).json()
+        assert user_summary["income"] == 0.0
+
+    def test_cant_use_other_user_category(self, client):
+        user_token = client.post(
+            "/api/auth/register", json={"username": "nuevo", "password": "secreto123"}
+        ).json()["access_token"]
+        admin_cat = client.get("/api/categories", headers=auth(
+            client.post("/api/auth/login", json={"username": "admin", "password": "testpass"}).json()["access_token"]
+        )).json()[0]["id"]
+
+        response = client.post("/api/transactions", headers=auth(user_token),
+                               json={"date": "2026-08-01", "kind": "expense", "amount": 10,
+                                     "description": "ajena", "category_id": admin_cat})
+        assert response.status_code == 422
+
     def test_protected_endpoint_requires_token(self, client):
         assert client.get("/api/transactions").status_code == 401
 

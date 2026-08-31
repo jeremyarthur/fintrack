@@ -33,8 +33,9 @@ def _window(year: int | None, month: int | None) -> tuple[str | None, str | None
     return start, end
 
 
-def _filters(year: int | None, month: int | None, db: Session):
+def _filters(year: int | None, month: int | None, db: Session, user_id: int):
     statement = select(Transaction).options(selectinload(Transaction.category))
+    statement = statement.where(Transaction.user_id == user_id)
     start, end = _window(year, month)
     if start:
         statement = statement.where(Transaction.date >= start, Transaction.date < end)
@@ -46,9 +47,9 @@ def summary(
     year: int = Query(default=None),
     month: int = Query(default=None),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
 ):
-    rows = _filters(year, month, db)
+    rows = _filters(year, month, db, user.id)
     income = 0.0
     expense = 0.0
     by_kind_category: dict[tuple[str, str], list[float]] = defaultdict(list)
@@ -88,9 +89,9 @@ def export_csv(
     year: int | None = Query(default=None),
     month: int | None = Query(default=None),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
 ):
-    rows = _filters(year, month, db)
+    rows = _filters(year, month, db, user.id)
     buffer = io.StringIO()
     writer = csv.writer(buffer)
     writer.writerow(["fecha", "tipo", "categoria", "descripcion", "monto"])
@@ -117,9 +118,9 @@ def export_pdf(
     year: int | None = Query(default=None),
     month: int | None = Query(default=None),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
 ):
-    rows = _filters(year, month, db)
+    rows = _filters(year, month, db, user.id)
     income = sum(tx.amount for tx in rows if tx.kind == "income")
     expense = sum(tx.amount for tx in rows if tx.kind == "expense")
 

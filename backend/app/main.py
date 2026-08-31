@@ -8,33 +8,29 @@ from sqlalchemy import select
 
 from .config import get_settings
 from .database import Base, SessionLocal, engine
+from .defaults import DEFAULT_CATEGORIES
+from .migrations import run_migrations
 from .models import Category, User
 from .routers import auth, categories, imports, reports, transactions
 from .security import hash_password
-
-DEFAULT_CATEGORIES = [
-    "Comida",
-    "Transporte",
-    "Vivienda",
-    "Salud",
-    "Ocio",
-    "Trabajo",
-    "Educacion",
-    "Otros",
-]
 
 
 def _seed_db() -> None:
     settings = get_settings()
     with SessionLocal() as db:
-        if db.scalar(select(Category).limit(1)) is None:
-            db.add_all(Category(name=name) for name in DEFAULT_CATEGORIES)
         user = db.scalar(select(User).where(User.username == settings.admin_user))
         if user is None:
             user = User(username=settings.admin_user, password_hash=hash_password(settings.admin_password))
             db.add(user)
+            db.flush()
         else:
             user.password_hash = hash_password(settings.admin_password)
+        existing = {
+            c.name for c in db.scalars(select(Category).where(Category.user_id == user.id))
+        }
+        for name in DEFAULT_CATEGORIES:
+            if name not in existing:
+                db.add(Category(name=name, user_id=user.id))
         db.commit()
 
 
@@ -50,6 +46,7 @@ def _ensure_schema() -> None:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     _ensure_schema()
+    run_migrations()
     Base.metadata.create_all(bind=engine)
     _seed_db()
     yield

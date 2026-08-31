@@ -1,4 +1,4 @@
-"""Transacciones: listado con filtros y CRUD."""
+"""Transacciones: listado con filtros y CRUD (por usuario)."""
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
@@ -16,6 +16,19 @@ def _order_by_date_desc():
     return Transaction.date.desc(), Transaction.id.desc()
 
 
+def _category_owned(db: Session, user: User, category_id: int | None) -> bool:
+    if category_id is None:
+        return True
+    return (
+        db.scalar(
+            select(Category).where(
+                Category.id == category_id, Category.user_id == user.id
+            )
+        )
+        is not None
+    )
+
+
 @router.get("", response_model=list[TransactionOut])
 def list_transactions(
     year: int | None = Query(default=None),
@@ -23,9 +36,10 @@ def list_transactions(
     kind: str | None = Query(default=None),
     category_id: int | None = Query(default=None),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
 ):
     statement = select(Transaction).options(selectinload(Transaction.category))
+    statement = statement.where(Transaction.user_id == user.id)
     if kind in ("income", "expense"):
         statement = statement.where(Transaction.kind == kind)
     if category_id is not None:
@@ -50,14 +64,30 @@ def _next_month(year: int, month: int) -> str:
 def create_transaction(
     payload: TransactionIn,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
 ):
-    if payload.category_id is not None and db.get(Category, payload.category_id) is None:
+    if not _category_owned(db, user, payload.category_id):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Categoria invalida")
-    transaction = Transaction(**payload.model_dump())
+    transaction = Transaction(**payload.model_dump(), user_id=user.id)
     db.add(transaction)
     db.commit()
     db.refresh(transaction)
+    return transaction
+
+
+@router.get("/{transaction_id}", response_model=TransactionOut)
+def get_transaction(
+    transaction_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    transaction = db.scalar(
+        select(Transaction).where(
+            Transaction.id == transaction_id, Transaction.user_id == user.id
+        )
+    )
+    if not transaction:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Transaccion no encontrada")
     return transaction
 
 
@@ -66,12 +96,16 @@ def update_transaction(
     transaction_id: int,
     payload: TransactionIn,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
 ):
-    transaction = db.get(Transaction, transaction_id)
+    transaction = db.scalar(
+        select(Transaction).where(
+            Transaction.id == transaction_id, Transaction.user_id == user.id
+        )
+    )
     if not transaction:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Transaccion no encontrada")
-    if payload.category_id is not None and db.get(Category, payload.category_id) is None:
+    if not _category_owned(db, user, payload.category_id):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Categoria invalida")
     for field, value in payload.model_dump().items():
         setattr(transaction, field, value)
@@ -84,9 +118,13 @@ def update_transaction(
 def delete_transaction(
     transaction_id: int,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
 ):
-    transaction = db.get(Transaction, transaction_id)
+    transaction = db.scalar(
+        select(Transaction).where(
+            Transaction.id == transaction_id, Transaction.user_id == user.id
+        )
+    )
     if not transaction:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Transaccion no encontrada")
     db.delete(transaction)
