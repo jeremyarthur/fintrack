@@ -5,7 +5,17 @@ from datetime import date, datetime, timezone
 from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from .config import get_settings
 from .database import Base
+
+_db_settings = get_settings()
+_SCHEMA: str | None = (
+    _db_settings.db_schema
+    if _db_settings.database_url.startswith(
+        ("postgres://", "postgresql://", "postgresql+psycopg://")
+    )
+    else None
+)
 
 
 def utcnow() -> datetime:
@@ -14,6 +24,7 @@ def utcnow() -> datetime:
 
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = {"schema": _SCHEMA} if _SCHEMA else {}
 
     id: Mapped[int] = mapped_column(primary_key=True)
     username: Mapped[str] = mapped_column(String(64), unique=True, index=True)
@@ -23,6 +34,7 @@ class User(Base):
 
 class Category(Base):
     __tablename__ = "categories"
+    __table_args__ = {"schema": _SCHEMA} if _SCHEMA else {}
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(64), unique=True, index=True)
@@ -32,6 +44,7 @@ class Category(Base):
 
 class Transaction(Base):
     __tablename__ = "transactions"
+    __table_args__ = {"schema": _SCHEMA} if _SCHEMA else {}
 
     id: Mapped[int] = mapped_column(primary_key=True)
     date: Mapped[date] = mapped_column(Date, index=True)

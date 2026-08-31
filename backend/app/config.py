@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     admin_user: str = "admin"
     admin_password: str = "admin123"
     cors_origins: str = "http://localhost:5173,http://localhost:5174,http://localhost:5175"
+    db_schema: str = "fintrack"
 
     @field_validator("database_url", mode="before")
     @classmethod

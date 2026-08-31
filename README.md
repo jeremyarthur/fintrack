@@ -83,12 +83,19 @@ Doc interactiva en `/docs` una vez desplegado.
 
 1. Sube este repositorio a GitHub.
 2. En Render: **New > Blueprint**, selecciona el repositorio y conecta la instancia de GitHub.
-3. Render crea automáticamente los servicios `fintrack-jma-api`, `fintrack-jma-web` y la base de datos
-   PostgreSQL `fintrack-db` a partir de `render.yaml`.
-4. Cuando el despliegue termine:
+3. Render crea los servicios `fintrack-jma-api` y `fintrack-jma-web` a partir de `render.yaml`.
+   El blueprint **no** provisiona una base de datos: Render solo permite una Postgres free por
+   workspace, y esa la ocupa NoteSync. FinTrack **reutiliza esa misma base**, aislando sus tablas
+   en el esquema `fintrack` para no interferir con NoteSync.
+4. Configura la base de datos del API:
+   - Entra al servicio **notesync-api** > *Environment* y copia el valor de `DATABASE_URL`.
+   - Pégalo en el servicio **fintrack-jma-api** > *Environment* como `DATABASE_URL`.
+   - *Deploy > Latest commit* (redeploy). Sin este valor, el API arranca igualmente (SQLite local
+     efímero: los datos se pierden cuando la instancia free se duerme o se redespliega).
+5. Cuando el despliegue termine:
 
    - API: `https://fintrack-jma-api.onrender.com/docs`
    - App: `https://fintrack-jma-web.onrender.com`
 
-La base de datos gratuita de Render expira tras 30 días y el primer arranque en frío tarda
-entre 30 y 60 segundos.
+La base de datos gratuita de Render expira tras 30 días (afecta a NoteSync y FinTrack por igual) y
+el primer arranque en frío tarda entre 30 y 60 segundos.

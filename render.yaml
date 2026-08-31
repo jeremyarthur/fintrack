@@ -9,10 +9,11 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: 3.13.5
-      - key: DATABASE_URL
-        fromDatabase:
-          name: fintrack-jma-db
-          property: connectionString
+      # Render solo permite UNA Postgres free por workspace (ya la usa NoteSync).
+      # No se provisiona BD en este blueprint: tras crear fintrack-jma-api, copia
+      # en su dashboard el valor DATABASE_URL del servicio notesync-api (cadena
+      # interna) y redespliega. FinTrack aísla sus tablas en el esquema 'fintrack'.
+      # Sin DATABASE_URL el API arranca igual con SQLite (datos efímeros).
       - key: SECRET_KEY
         generateValue: true
       - key: ADMIN_USERNAME
@@ -34,8 +35,3 @@ services:
     envVars:
       - key: VITE_API_BASE
         value: https://fintrack-jma-api.onrender.com/api
-
-databases:
-  - name: fintrack-jma-db
-    plan: free
-    databaseName: fintrack

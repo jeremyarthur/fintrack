@@ -38,8 +38,18 @@ def _seed_db() -> None:
         db.commit()
 
 
+def _ensure_schema() -> None:
+    if engine.url.get_backend_name() == "postgresql":
+        from sqlalchemy import text
+
+        with engine.connect() as conn:
+            conn.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{get_settings().db_schema}"'))
+            conn.commit()
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    _ensure_schema()
     Base.metadata.create_all(bind=engine)
     _seed_db()
     yield
