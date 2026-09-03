@@ -31,6 +31,21 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(160))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
+    # Plan premium / suscripcion
+    is_premium: Mapped[bool] = mapped_column(Boolean, default=False)
+    premium_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    subscription_status: Mapped[str] = mapped_column(String(32), default="inactive")  # inactive | active | canceled | past_due
+    stripe_customer_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    stripe_subscription_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+
+    @property
+    def has_premium(self) -> bool:
+        if not self.is_premium:
+            return False
+        if self.premium_until is None:
+            return True
+        return self.premium_until > datetime.now(timezone.utc)
+
 
 class Category(Base):
     __tablename__ = "categories"

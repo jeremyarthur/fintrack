@@ -14,9 +14,27 @@ class Settings(BaseSettings):
     secret_key: str = "dev-secret-change-me"
     token_expire_minutes: int = 60 * 24
     admin_user: str = "admin"
-    admin_password: str = "admin123"
+    admin_password: str = ""
     cors_origins: str = "http://localhost:5173,http://localhost:5174,http://localhost:5175"
     db_schema: str = "fintrack"
+
+    # Seguridad
+    environment: str = "development"  # development | production
+    login_rate_limit: str = "5/minute"
+    register_rate_limit: str = "3/hour"
+
+    # Stripe
+    stripe_secret_key: str = ""
+    stripe_webhook_secret: str = ""
+    stripe_price_id_monthly: str = ""
+    stripe_price_id_yearly: str = ""
+
+    # Planes
+    app_url: str = "http://localhost:5173"
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment.lower() == "production"
 
     @field_validator("database_url", mode="before")
     @classmethod

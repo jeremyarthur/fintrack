@@ -7,7 +7,8 @@ from sqlalchemy.orm import Session, selectinload
 from ..database import get_db
 from ..deps import get_current_user
 from ..models import Category, Transaction, User
-from ..schemas import TransactionIn, TransactionOut
+from ..plans import can_create_transaction, date_before_cutoff, history_cutoff, is_premium
+from ..schemas import BulkIds, BulkResult, BulkUpdateIn, TransactionIn, TransactionOut
 
 router = APIRouter(prefix="/transactions", tags=["transactions"])
 
@@ -50,6 +51,10 @@ def list_transactions(
             statement = statement.where(Transaction.date >= f"{year}-{month:02d}-01").where(
                 Transaction.date < _next_month(year, month)
             )
+    # los usuarios free solo ven el historial reciente
+    cutoff = history_cutoff(user)
+    if cutoff is not None:
+        statement = statement.where(Transaction.date >= cutoff.isoformat())
     statement = statement.order_by(*_order_by_date_desc())
     return list(db.scalars(statement))
 
@@ -66,13 +71,73 @@ def create_transaction(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    if not is_premium(user) and date_before_cutoff(user, payload.date):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="El plan gratuito solo permite gestionar meses recientes")
     if not _category_owned(db, user, payload.category_id):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Categoria invalida")
+    if not can_create_transaction(db, user):
+        raise HTTPException(
+            status.HTTP_402_PAYMENT_REQUIRED,
+            detail="Has alcanzado el limite mensual del plan gratuito. Actualiza a Premium para transacciones ilimitadas.",
+        )
     transaction = Transaction(**payload.model_dump(), user_id=user.id)
     db.add(transaction)
     db.commit()
     db.refresh(transaction)
     return transaction
+
+
+@router.post("/bulk-delete", response_model=BulkResult)
+def bulk_delete_transactions(
+    payload: BulkIds,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    ids = set(payload.ids)
+    statement = select(Transaction).where(
+        Transaction.user_id == user.id, Transaction.id.in_(ids)
+    )
+    rows = list(db.scalars(statement))
+    if not is_premium(user):
+        rows = [
+            tx for tx in rows
+            if not date_before_cutoff(user, tx.date)
+        ]
+    deleted = 0
+    for tx in rows:
+        db.delete(tx)
+        deleted += 1
+    db.commit()
+    return BulkResult(updated=deleted)
+
+
+@router.patch("/bulk", response_model=BulkResult)
+def bulk_update_transactions(
+    payload: BulkUpdateIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    if payload.category_id is not None and not _category_owned(db, user, payload.category_id):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Categoria invalida")
+    if payload.category_id is None and payload.kind is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Nada que actualizar")
+
+    ids = set(payload.ids)
+    statement = select(Transaction).where(
+        Transaction.user_id == user.id, Transaction.id.in_(ids)
+    )
+    rows = list(db.scalars(statement))
+    skipped = 0
+    for tx in rows:
+        if not is_premium(user) and date_before_cutoff(user, tx.date):
+            skipped += 1
+            continue
+        if payload.category_id is not None:
+            tx.category_id = payload.category_id
+        if payload.kind is not None:
+            tx.kind = payload.kind
+    db.commit()
+    return BulkResult(updated=len(rows) - skipped, skipped=skipped)
 
 
 @router.get("/{transaction_id}", response_model=TransactionOut)
@@ -105,6 +170,8 @@ def update_transaction(
     )
     if not transaction:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Transaccion no encontrada")
+    if not is_premium(user) and date_before_cutoff(user, payload.date):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="El plan gratuito solo permite gestionar meses recientes")
     if not _category_owned(db, user, payload.category_id):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Categoria invalida")
     for field, value in payload.model_dump().items():

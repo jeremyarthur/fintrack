@@ -19,9 +19,26 @@ services:
       - key: ADMIN_USERNAME
         value: admin
       - key: ADMIN_PASSWORD
-        value: admin123
+        sync: false
+      - key: ENVIRONMENT
+        value: production
+      - key: LOGIN_RATE_LIMIT
+        value: 20/minute
+      - key: REGISTER_RATE_LIMIT
+        value: 10/hour
       - key: CORS_ORIGINS
+        sync: false
+      - key: APP_URL
         value: https://fintrack-jma-web.onrender.com
+      # --- Stripe (configura en el dashboard del servicio; no los subas a git) ---
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: STRIPE_PRICE_ID_MONTHLY
+        sync: false
+      - key: STRIPE_PRICE_ID_YEARLY
+        sync: false
 
   - type: web
     name: fintrack-jma-web
@@ -35,3 +52,8 @@ services:
     envVars:
       - key: VITE_API_BASE
         value: https://fintrack-jma-api.onrender.com/api
+      # Publicidad (opcional): tras aprobar AdSense, agrega tu ID de cliente
+      - key: VITE_AD_CLIENT
+        sync: false
+      - key: VITE_AD_SLOT
+        sync: false

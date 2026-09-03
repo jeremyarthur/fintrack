@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { uploadCsv } from "../lib/api";
 import type { ImportResult } from "../lib/types";
 
@@ -10,6 +11,7 @@ const SAMPLE = `fecha,descripcion,monto,categoria,tipo
 
 export default function Import() {
   const inputRef = useRef<HTMLInputElement>(null);
+  const navigate = useNavigate();
   const [result, setResult] = useState<ImportResult | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -33,11 +35,26 @@ export default function Import() {
     try {
       const data = (await uploadCsv(file)) as ImportResult;
       setResult(data);
+      if (data.created > 0 && data.month && data.year) {
+        const mes = `${data.year}-${String(data.month).padStart(2, "0")}`;
+        setMessage(
+          `Se importaron ${data.created} movimiento${data.created === 1 ? "" : "s"} del mes ${mes}.`
+        );
+      }
       if (inputRef.current) inputRef.current.value = "";
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo importar");
     } finally {
       setUploading(false);
+    }
+  };
+
+  const goToMonth = () => {
+    if (result?.month && result?.year) {
+      const mes = `${result.year}-${String(result.month).padStart(2, "0")}`;
+      navigate(`/?mes=${mes}`);
+    } else {
+      navigate("/");
     }
   };
 
@@ -60,10 +77,17 @@ export default function Import() {
         Descargar CSV de ejemplo
       </button>
 
-      {error && <p className="mt-4 rounded-lg bg-red-500/10 px-4 py-3 text-sm text-red-400">{error}</p>}
       {message && (
-        <p className="mt-4 rounded-lg bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300">{message}</p>
+        <div className="mt-4 rounded-lg bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300">
+          <p>{message}</p>
+          {result && result.created > 0 && (
+            <button onClick={goToMonth} className="mt-2 rounded-lg bg-indigo-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-400">
+              Ver en el dashboard →
+            </button>
+          )}
+        </div>
       )}
+      {error && <p className="mt-4 rounded-lg bg-red-500/10 px-4 py-3 text-sm text-red-400">{error}</p>}
 
       <label className="mt-6 block cursor-pointer rounded-2xl border border-dashed border-slate-700 bg-slate-900 p-10 text-center hover:border-indigo-500">
         <input

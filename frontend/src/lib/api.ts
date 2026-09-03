@@ -60,6 +60,28 @@ export const api = {
   delete: (path: string) => request<void>(path, { method: "DELETE" }),
 };
 
+export interface BulkResult {
+  updated: number;
+  skipped: number;
+}
+
+export async function deleteMany(ids: number[]): Promise<BulkResult> {
+  return request<BulkResult>("/transactions/bulk-delete", {
+    method: "POST",
+    body: JSON.stringify({ ids }),
+  });
+}
+
+export async function updateMany(
+  ids: number[],
+  updates: { category_id?: number | null; kind?: "income" | "expense" }
+): Promise<BulkResult> {
+  return request<BulkResult>("/transactions/bulk", {
+    method: "PATCH",
+    body: JSON.stringify({ ids, ...updates }),
+  });
+}
+
 export async function login(username: string, password: string): Promise<void> {
   const data = await authRequest("/auth/login", { username, password });
   setToken(data.access_token);
@@ -109,4 +131,20 @@ export function downloadFile(path: string, filename: string): void {
       URL.revokeObjectURL(url);
     })
     .catch((err) => alert(err instanceof Error ? err.message : "No se pudo descargar"));
+}
+
+export async function fetchBillingStatus(): Promise<import("./types").BillingStatus> {
+  return request<import("./types").BillingStatus>("/billing/status");
+}
+
+export async function startCheckout(plan: "monthly" | "yearly"): Promise<string> {
+  const data = await request<import("./types").CheckoutOut>("/billing/checkout", {
+    method: "POST",
+    body: JSON.stringify({ plan }),
+  });
+  return data.checkout_url;
+}
+
+export async function fetchMe(): Promise<import("./types").UserMe> {
+  return request<import("./types").UserMe>("/me");
 }

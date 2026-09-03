@@ -5,6 +5,7 @@ import Dashboard from "./pages/Dashboard";
 import Import from "./pages/Import";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
+import Suscripcion from "./pages/Suscripcion";
 import Nav from "./components/Nav";
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -44,6 +45,14 @@ export default function App() {
           element={
             <RequireAuth>
               <Import />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/suscripcion"
+          element={
+            <RequireAuth>
+              <Suscripcion />
             </RequireAuth>
           }
         />

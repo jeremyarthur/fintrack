@@ -32,4 +32,24 @@ export interface Summary {
 export interface ImportResult {
   created: number;
   errors: string[];
+  year?: number | null;
+  month?: number | null;
+}
+
+export interface UserMe {
+  id: number;
+  username: string;
+  is_premium: boolean;
+  subscription_status: string;
+}
+
+export interface BillingStatus {
+  is_premium: boolean;
+  subscription_status: string;
+  premium_until: string | null;
+  plan: "free" | "premium";
+}
+
+export interface CheckoutOut {
+  checkout_url: string;
 }

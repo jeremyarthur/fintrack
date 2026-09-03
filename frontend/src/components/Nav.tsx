@@ -1,5 +1,7 @@
+import { useEffect, useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
-import { setToken } from "../lib/api";
+import { fetchMe, setToken } from "../lib/api";
+import type { UserMe } from "../lib/types";
 
 const LINKS = [
   { to: "/", label: "Resumen" },
@@ -9,6 +11,13 @@ const LINKS = [
 
 export default function Nav() {
   const navigate = useNavigate();
+  const [me, setMe] = useState<UserMe | null>(null);
+
+  useEffect(() => {
+    fetchMe()
+      .then(setMe)
+      .catch(() => setMe(null));
+  }, []);
 
   const logout = () => {
     setToken(null);
@@ -34,6 +43,20 @@ export default function Nav() {
               {link.label}
             </NavLink>
           ))}
+          <NavLink
+            to="/suscripcion"
+            className={({ isActive }) =>
+              `rounded-full border px-3 py-1 text-xs font-semibold ${
+                me?.is_premium
+                  ? "border-emerald-600 bg-emerald-500/10 text-emerald-300"
+                  : isActive
+                    ? "border-indigo-500 bg-indigo-500/10 text-indigo-300"
+                    : "border-amber-500/60 text-amber-300 hover:border-amber-400"
+              }`
+            }
+          >
+            {me?.is_premium ? "Premium ✓" : "Premium"}
+          </NavLink>
           <button onClick={logout} className="text-sm text-slate-400 hover:text-slate-100">
             Salir
           </button>

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, downloadFile } from "../lib/api";
+import { useSearchParams } from "react-router-dom";
+import { api, deleteMany, downloadFile, fetchMe, updateMany } from "../lib/api";
 import { currentMonth, formatDate, money, monthLabel, today } from "../lib/format";
-import type { Category, Summary, Transaction } from "../lib/types";
+import type { Category, Summary, Transaction, UserMe } from "../lib/types";
+import AdBanner from "../components/AdBanner";
 
 interface FormState {
   id: number | null;
@@ -22,7 +24,8 @@ const EMPTY_FORM: FormState = {
 };
 
 export default function Dashboard() {
-  const [month, setMonth] = useState(currentMonth());
+  const [searchParams] = useSearchParams();
+  const [month, setMonth] = useState(searchParams.get("mes") || currentMonth());
   const [summary, setSummary] = useState<Summary | null>(null);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -30,6 +33,18 @@ export default function Dashboard() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(true);
+  const [me, setMe] = useState<UserMe | null>(null);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [bulkCategory, setBulkCategory] = useState<string>("");
+  const [bulkKind, setBulkKind] = useState<"" | "income" | "expense">("");
+
+  useEffect(() => {
+    fetchMe()
+      .then(setMe)
+      .catch(() => setMe(null));
+  }, []);
+
+  const isPremium = me?.is_premium ?? false;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -102,6 +117,63 @@ export default function Dashboard() {
     }
   };
 
+  const toggleSelect = (id: number) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    setSelected((prev) => {
+      const ids = transactions.map((t) => t.id);
+      const allSelected = ids.length > 0 && ids.every((id) => prev.has(id));
+      return allSelected ? new Set<number>() : new Set(ids);
+    });
+  };
+
+  const clearSelection = () => setSelected(new Set());
+
+  const removeMany = async () => {
+    const n = selected.size;
+    if (n === 0) return;
+    if (!window.confirm(`¿Eliminar ${n} transacción(es)? Esta acción no se puede deshacer.`)) return;
+    try {
+      const res = await deleteMany([...selected]);
+      clearSelection();
+      setMessage(`Borradas ${res.updated} transacción(es)`);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudieron eliminar las transacciones");
+    }
+  };
+
+  const applyBulk = async () => {
+    if (selected.size === 0) return;
+    const updates: { category_id?: number | null; kind?: "income" | "expense" } = {};
+    if (bulkCategory) updates.category_id = Number(bulkCategory);
+    if (bulkKind) updates.kind = bulkKind;
+    if (!updates.category_id && !updates.kind) {
+      setError("Elige categoría o tipo para aplicar");
+      return;
+    }
+    try {
+      const res = await updateMany([...selected], updates);
+      setMessage(`Actualizadas ${res.updated} transacción(es)`);
+      setBulkCategory("");
+      setBulkKind("");
+      clearSelection();
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudieron actualizar las transacciones");
+    }
+  };
+
+  const selectedCount = selected.size;
+  const allSelected = transactions.length > 0 && transactions.every((t) => selected.has(t.id));
+
   const maxTotal = Math.max(...(summary?.by_category ?? []).map((c) => c.total), 1);
 
   return (
@@ -119,13 +191,21 @@ export default function Dashboard() {
             className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm text-slate-200 outline-none focus:border-indigo-500 [color-scheme:dark]"
           />
           <button
-            onClick={() => downloadFile(`/export/pdf?year=${month.slice(0, 4)}&month=${Number(month.slice(5))}`, "reporte.pdf")}
+            onClick={() =>
+              isPremium
+                ? downloadFile(`/export/pdf?year=${month.slice(0, 4)}&month=${Number(month.slice(5))}`, "reporte.pdf")
+                : setError("La exportación es una funcionalidad Premium. Haz clic en Premium para ver los planes.")
+            }
             className="rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-200 hover:border-indigo-500"
           >
             PDF
           </button>
           <button
-            onClick={() => downloadFile(`/export/csv?year=${month.slice(0, 4)}&month=${Number(month.slice(5))}`, "movimientos.csv")}
+            onClick={() =>
+              isPremium
+                ? downloadFile(`/export/csv?year=${month.slice(0, 4)}&month=${Number(month.slice(5))}`, "movimientos.csv")
+                : setError("La exportación es una funcionalidad Premium. Haz clic en Premium para ver los planes.")
+            }
             className="rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-200 hover:border-indigo-500"
           >
             CSV
@@ -139,6 +219,8 @@ export default function Dashboard() {
       {message && (
         <p className="mt-4 rounded-lg bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300">{message}</p>
       )}
+
+      <AdBanner />
 
       {loading && !summary ? (
         <p className="mt-10 text-slate-400">Cargando…</p>
@@ -235,6 +317,18 @@ export default function Dashboard() {
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-slate-800 bg-slate-900 text-xs uppercase text-slate-400">
                   <tr>
+                    <th className="w-10 px-4 py-3">
+                      <input
+                        type="checkbox"
+                        checked={allSelected}
+                        ref={(el) => {
+                          if (el) el.indeterminate = !allSelected && selectedCount > 0;
+                        }}
+                        onChange={toggleSelectAll}
+                        className="h-4 w-4 accent-indigo-500"
+                        aria-label="Seleccionar todo"
+                      />
+                    </th>
                     <th className="px-4 py-3 font-medium">Fecha</th>
                     <th className="px-4 py-3 font-medium">Descripción</th>
                     <th className="px-4 py-3 font-medium">Categoría</th>
@@ -246,13 +340,22 @@ export default function Dashboard() {
                 <tbody className="divide-y divide-slate-800">
                   {transactions.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                      <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
                         No hay transacciones este mes.
                       </td>
                     </tr>
                   )}
                   {transactions.map((tx) => (
                     <tr key={tx.id} className="hover:bg-slate-800/40">
+                      <td className="px-4 py-3">
+                        <input
+                          type="checkbox"
+                          checked={selected.has(tx.id)}
+                          onChange={() => toggleSelect(tx.id)}
+                          className="h-4 w-4 accent-indigo-500"
+                          aria-label={`Seleccionar ${tx.description || "transacción"}`}
+                        />
+                      </td>
                       <td className="whitespace-nowrap px-4 py-3 text-slate-400">{formatDate(tx.date)}</td>
                       <td className="px-4 py-3 text-slate-200">{tx.description || "-"}</td>
                       <td className="px-4 py-3 text-slate-400">
@@ -289,6 +392,55 @@ export default function Dashboard() {
               </table>
             </div>
           </section>
+
+          {selectedCount > 0 && (
+            <div className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-700 bg-slate-900/95 p-3 backdrop-blur">
+              <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3">
+                <span className="text-sm font-semibold text-slate-200">
+                  {selectedCount} seleccionada{selectedCount !== 1 ? "s" : ""}
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={bulkKind}
+                    onChange={(e) => setBulkKind(e.target.value as "" | "income" | "expense")}
+                    className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm text-slate-200 outline-none focus:border-indigo-500"
+                  >
+                    <option value="">Tipo…</option>
+                    <option value="income">Convertir en ingreso</option>
+                    <option value="expense">Convertir en gasto</option>
+                  </select>
+                  <select
+                    value={bulkCategory}
+                    onChange={(e) => setBulkCategory(e.target.value)}
+                    className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm text-slate-200 outline-none focus:border-indigo-500"
+                  >
+                    <option value="">Categoría…</option>
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                  <button
+                    onClick={applyBulk}
+                    className="rounded-lg bg-indigo-500 px-3 py-1.5 text-sm font-semibold text-white hover:bg-indigo-400"
+                  >
+                    Aplicar cambios
+                  </button>
+                </div>
+                <button
+                  onClick={removeMany}
+                  className="rounded-lg bg-rose-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-rose-500"
+                >
+                  Borrar selección
+                </button>
+                <button
+                  onClick={clearSelection}
+                  className="ml-auto rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-300 hover:border-slate-500"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          )}
         </>
       )}
     </div>

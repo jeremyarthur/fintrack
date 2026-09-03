@@ -9,6 +9,8 @@ pandas>=2.2,<3
 openpyxl>=3.1
 reportlab>=4.0
 psycopg[binary]>=3.2
+slowapi>=0.1.9
+stripe>=10.0.0
 
 # testing
 pytest>=8,<9

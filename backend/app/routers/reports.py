@@ -4,7 +4,7 @@ import csv
 import io
 from collections import defaultdict
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import Response, StreamingResponse
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import LETTER
@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session, selectinload
 from ..database import get_db
 from ..deps import get_current_user
 from ..models import Transaction, User
+from ..plans import can_export, history_cutoff
 from ..schemas import CategoryTotal, SummaryOut
 
 router = APIRouter(tags=["reports"])
@@ -33,12 +34,15 @@ def _window(year: int | None, month: int | None) -> tuple[str | None, str | None
     return start, end
 
 
-def _filters(year: int | None, month: int | None, db: Session, user_id: int):
+def _filters(year: int | None, month: int | None, db: Session, user: User):
     statement = select(Transaction).options(selectinload(Transaction.category))
-    statement = statement.where(Transaction.user_id == user_id)
+    statement = statement.where(Transaction.user_id == user.id)
     start, end = _window(year, month)
     if start:
         statement = statement.where(Transaction.date >= start, Transaction.date < end)
+    cutoff = history_cutoff(user)
+    if cutoff is not None:
+        statement = statement.where(Transaction.date >= cutoff.isoformat())
     return db.scalars(statement).all()
 
 
@@ -49,7 +53,7 @@ def summary(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    rows = _filters(year, month, db, user.id)
+    rows = _filters(year, month, db, user)
     income = 0.0
     expense = 0.0
     by_kind_category: dict[tuple[str, str], list[float]] = defaultdict(list)
@@ -91,7 +95,9 @@ def export_csv(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    rows = _filters(year, month, db, user.id)
+    if not can_export(user):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="La exportacion es una funcionalidad Premium")
+    rows = _filters(year, month, db, user)
     buffer = io.StringIO()
     writer = csv.writer(buffer)
     writer.writerow(["fecha", "tipo", "categoria", "descripcion", "monto"])
@@ -120,7 +126,9 @@ def export_pdf(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    rows = _filters(year, month, db, user.id)
+    if not can_export(user):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="La exportacion es una funcionalidad Premium")
+    rows = _filters(year, month, db, user)
     income = sum(tx.amount for tx in rows if tx.kind == "income")
     expense = sum(tx.amount for tx in rows if tx.kind == "expense")
 

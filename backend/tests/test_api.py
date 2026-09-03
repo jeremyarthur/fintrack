@@ -15,10 +15,15 @@ from fastapi.testclient import TestClient
 from app.database import Base, engine
 
 
-@pytest.fixture(autouse=True)
+@pytest.fixture
 def _reset_db():
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _apply(_reset_db):
     yield
 
 
@@ -32,9 +37,23 @@ def client():
 
 @pytest.fixture
 def token(client):
+    _promote_admin(client)
     response = client.post("/api/auth/login", json={"username": "admin", "password": "testpass"})
     assert response.status_code == 200
     return response.json()["access_token"]
+
+
+def _promote_admin(client) -> None:
+    from app.database import SessionLocal
+    from app.models import User
+    from sqlalchemy import select
+
+    with SessionLocal() as db_session:
+        admin = db_session.scalar(select(User).where(User.username == "admin"))
+        if admin:
+            admin.is_premium = True
+            admin.subscription_status = "active"
+            db_session.commit()
 
 
 def auth(token: str) -> dict:
@@ -164,6 +183,79 @@ class TestTransactions:
         assert response.status_code == 422
 
 
+class TestBulk:
+    def _make(self, client, token, **overrides):
+        payload = {
+            "date": "2026-08-05",
+            "kind": "income",
+            "amount": 100.0,
+            "description": "pago",
+            "category_id": None,
+        }
+        payload.update(overrides)
+        return client.post("/api/transactions", headers=auth(token), json=payload)
+
+    def _ids(self, client, token):
+        return [t["id"] for t in client.get("/api/transactions", headers=auth(token)).json()]
+
+    def test_bulk_delete_own_only(self, client, token):
+        self._make(client, token)
+        self._make(client, token)
+        self._make(client, token)
+        ids = self._ids(client, token)
+        assert len(ids) == 3
+
+        r = client.post("/api/transactions/bulk-delete", headers=auth(token),
+                        json={"ids": ids[:2]})
+        assert r.status_code == 200
+        assert r.json()["updated"] == 2
+        remaining = self._ids(client, token)
+        assert len(remaining) == 1
+        assert remaining[0] == ids[2]
+
+    def test_bulk_delete_isolated_between_users(self, client, token):
+        self._make(client, token)
+        admin_ids = self._ids(client, token)
+        other_token = client.post(
+            "/api/auth/register", json={"username": "otrobulk", "password": "secreto123"}
+        ).json()["access_token"]
+        self._make(client, other_token)
+
+        # el otro usuario no puede borrar las transacciones del admin
+        r = client.post("/api/transactions/bulk-delete", headers=auth(other_token),
+                        json={"ids": admin_ids})
+        assert r.json()["updated"] == 0
+        # las del admin siguen intactas
+        assert len(self._ids(client, token)) == len(admin_ids)
+
+    def test_bulk_update_category_and_kind(self, client, token):
+        self._make(client, token)
+        self._make(client, token)
+        ids = self._ids(client, token)
+        cats = client.get("/api/categories", headers=auth(token)).json()
+        cat_id = cats[0]["id"]
+
+        r = client.patch("/api/transactions/bulk", headers=auth(token),
+                         json={"ids": ids, "category_id": cat_id, "kind": "expense"})
+        assert r.status_code == 200
+        assert r.json()["updated"] == 2
+
+        rows = client.get("/api/transactions", headers=auth(token)).json()
+        assert all(t["category_id"] == cat_id for t in rows)
+        assert all(t["kind"] == "expense" for t in rows)
+
+    def test_bulk_update_rejects_other_user_category(self, client, token):
+        self._make(client, token)
+        ids = self._ids(client, token)
+        other_token = client.post(
+            "/api/auth/register", json={"username": "otrocat", "password": "secreto123"}
+        ).json()["access_token"]
+        other_cat = client.get("/api/categories", headers=auth(other_token)).json()[0]["id"]
+        r = client.patch("/api/transactions/bulk", headers=auth(token),
+                         json={"ids": ids, "category_id": other_cat})
+        assert r.status_code == 422
+
+
 class TestSummary:
     def test_summary_math(self, client, token):
         client.post("/api/transactions", headers=auth(token),
@@ -242,3 +334,35 @@ class TestHealth:
         response = client.get("/health")
         assert response.status_code == 200
         assert response.json()["service"] == "fintrack"
+
+
+class TestPremium:
+    def _register_free(self, client, name="free"):
+        return client.post(
+            "/api/auth/register", json={"username": name, "password": "secreto123"}
+        ).json()["access_token"]
+
+    def test_export_blocked_for_free(self, client):
+        token = self._register_free(client)
+        assert client.get("/api/export/pdf", headers=auth(token)).status_code == 403
+        assert client.get("/api/export/csv", headers=auth(token)).status_code == 403
+
+    def test_me_reports_is_premium(self, client, token):
+        data = client.get("/api/me", headers=auth(token)).json()
+        assert data["is_premium"] is True
+        free_token = self._register_free(client, "freeuser")
+        free_data = client.get("/api/me", headers=auth(free_token)).json()
+        assert free_data["is_premium"] is False
+
+    def test_free_category_limit(self, client):
+        from app.plans import FREE_MAX_CATEGORIES
+        token = self._register_free(client, "freelimit")
+        for name in ["Extra1", "Extra2", "Extra3", "Extra4"]:
+            client.post("/api/categories", headers=auth(token), json={"name": name})
+        current = len(client.get("/api/categories", headers=auth(token)).json())
+        # 8 por defecto + las agregadas; si supera el limite la creacion falla
+        r = client.post("/api/categories", headers=auth(token), json={"name": "Demo"})
+        if current >= FREE_MAX_CATEGORIES:
+            assert r.status_code == 402
+        else:
+            assert r.status_code == 201

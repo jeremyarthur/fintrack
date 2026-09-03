@@ -35,6 +35,21 @@ def run_migrations() -> None:
                 conn.execute(text(f"ALTER TABLE {_q(table)} ADD COLUMN user_id INTEGER"))
 
         if "users" in present:
+            users_cols = {c["name"] for c in inspector.get_columns("users", schema=_DB_SCHEMA)}
+            for col in (
+                "is_premium",
+                "premium_until",
+                "subscription_status",
+                "stripe_customer_id",
+                "stripe_subscription_id",
+            ):
+                if col not in users_cols:
+                    col_type = "BOOLEAN DEFAULT FALSE" if col in ("is_premium",) else (
+                        "VARCHAR(128)" if col in ("stripe_customer_id", "stripe_subscription_id")
+                        else ("VARCHAR(32) DEFAULT 'inactive'" if col == "subscription_status" else "TIMESTAMP")
+                    )
+                    conn.execute(text(f"ALTER TABLE {_q('users')} ADD COLUMN {col} {col_type}"))
+
             first_user = conn.execute(text("SELECT id FROM users LIMIT 1")).scalar()
             if first_user is not None:
                 for table in ("categories", "transactions"):

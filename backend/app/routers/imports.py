@@ -1,6 +1,7 @@
 """Importacion de transacciones desde CSV."""
 
 import io
+from collections import Counter
 
 import pandas as pd
 from fastapi import APIRouter, Depends, File, UploadFile, status
@@ -10,6 +11,7 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..deps import get_current_user
 from ..models import Category, Transaction, User
+from ..plans import can_create_transaction
 from ..schemas import ImportResult
 
 router = APIRouter(tags=["imports"])
@@ -66,6 +68,7 @@ def import_csv(
 
     created = 0
     errors: list[str] = []
+    month_counter: Counter = Counter()
     for idx, row in frame.iterrows():
         fecha = try_date(row.get("fecha"))
         if fecha is None:
@@ -87,6 +90,11 @@ def import_csv(
         else:
             kind = "income" if monto > 0 else "expense"
         amount = abs(monto)
+
+        # Los usuarios gratuitos tienen limite mensual (consistente con el dashboard)
+        if not can_create_transaction(db, user):
+            errors.append(f"fila {idx + 2}: has alcanzado el limite mensual del plan gratuito")
+            continue
 
         categoria_raw = str(row.get("categoria", "")).strip() if pd.notna(row.get("categoria")) and row.get("categoria") != "" else ""
         if categoria_raw:
@@ -112,6 +120,10 @@ def import_csv(
             )
         )
         created += 1
+        month_counter[(fecha.year, fecha.month)] += 1
 
     db.commit()
-    return ImportResult(created=created, errors=errors[:20])
+    year = month = None
+    if month_counter:
+        year, month = month_counter.most_common(1)[0][0]
+    return ImportResult(created=created, errors=errors[:20], year=year, month=month)

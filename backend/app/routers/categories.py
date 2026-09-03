@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..deps import get_current_user
 from ..models import Category, User
+from ..plans import can_create_category
 from ..schemas import CategoryCreate, CategoryOut
 
 router = APIRouter(prefix="/categories", tags=["categories"])
@@ -31,6 +32,11 @@ def create_category(
     )
     if existing:
         raise HTTPException(status.HTTP_409_CONFLICT, detail="Categoria ya existe")
+    if not can_create_category(db, user):
+        raise HTTPException(
+            status.HTTP_402_PAYMENT_REQUIRED,
+            detail="Has alcanzado el limite de categorias del plan gratuito. Actualiza a Premium para crear mas.",
+        )
     category = Category(name=name, user_id=user.id)
     db.add(category)
     db.commit()

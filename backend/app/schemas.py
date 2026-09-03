@@ -21,6 +21,14 @@ class TokenOut(BaseModel):
     token_type: str = "bearer"
 
 
+class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    username: str
+    is_premium: bool
+    subscription_status: str
+
+
 class CategoryBase(BaseModel):
     name: str = Field(min_length=1, max_length=64)
 
@@ -72,3 +80,37 @@ class SummaryOut(BaseModel):
 class ImportResult(BaseModel):
     created: int
     errors: list[str]
+    year: int | None = None
+    month: int | None = None
+
+
+class CheckoutIn(BaseModel):
+    plan: Literal["monthly", "yearly"]
+    success_url: str | None = None
+    cancel_url: str | None = None
+
+
+class CheckoutOut(BaseModel):
+    checkout_url: str
+
+
+class BillingStatusOut(BaseModel):
+    is_premium: bool
+    subscription_status: str
+    premium_until: datetime | None = None
+    plan: str
+
+
+class BulkIds(BaseModel):
+    ids: list[int] = Field(min_length=1)
+
+
+class BulkUpdateIn(BaseModel):
+    ids: list[int] = Field(min_length=1)
+    category_id: int | None = None
+    kind: Literal["income", "expense"] | None = None
+
+
+class BulkResult(BaseModel):
+    updated: int = 0
+    skipped: int = 0
